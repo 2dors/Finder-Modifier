@@ -1,0 +1,184 @@
+// ==UserScript==
+// @name         SUSY FinderModifier
+// @namespace    http://tampermonkey.net/
+// @version      1.0
+// @description  Sare doar la reviewerii disponibili in SuSy
+// @match        https://finder.susy.mdpi.com/*
+// @run-at       document-idle
+// @grant        none
+// ==/UserScript==
+
+(function () {
+    "use strict";
+
+    const HOST_ID = "tm-reviewer-toolbar-host";
+    const AVAILABLE_SELECTOR =
+        'i.reviewer-available-icon[data-original-title="Reviewer is available in SuSy"]';
+
+    let availableIcons = [];
+    let currentIndex = -1;
+    let highlightedTarget = null;
+    let counter = null;
+
+    function createToolbar() {
+        if (!document.body || document.getElementById(HOST_ID)) return;
+
+        const host = document.createElement("div");
+        host.id = HOST_ID;
+
+        Object.assign(host.style, {
+            position: "fixed",
+            top: "10px",
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: "2147483647",
+            pointerEvents: "none"
+        });
+
+        const shadow = host.attachShadow({ mode: "closed" });
+        const toolbar = document.createElement("div");
+
+        toolbar.innerHTML = `
+            <button id="previous" type="button" title="Reviewerul disponibil anterior">&lsaquo;</button>
+            <span>Jump to available reviewer</span>
+            <strong id="counter">0 / 0</strong>
+            <button id="next" type="button" title="Urmatorul reviewer disponibil">&rsaquo;</button>
+        `;
+
+        Object.assign(toolbar.style, {
+            background: "#ffffff",
+            border: "2px solid #28a745",
+            borderRadius: "999px",
+            padding: "8px 14px",
+            boxShadow: "0 4px 18px rgba(0,0,0,0.25)",
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+            fontFamily: "Arial, sans-serif",
+            fontSize: "14px",
+            color: "#111111",
+            pointerEvents: "auto"
+        });
+
+        toolbar.querySelectorAll("button").forEach((button) => {
+            Object.assign(button.style, {
+                border: "none",
+                background: "#28a745",
+                color: "#ffffff",
+                borderRadius: "50%",
+                width: "28px",
+                height: "28px",
+                padding: "0",
+                cursor: "pointer",
+                fontSize: "20px",
+                lineHeight: "20px",
+                fontWeight: "bold"
+            });
+        });
+
+        counter = toolbar.querySelector("#counter");
+
+        toolbar.querySelector("#previous").addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            scanAndJump(-1);
+        });
+
+        toolbar.querySelector("#next").addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            scanAndJump(1);
+        });
+
+        shadow.appendChild(toolbar);
+        document.body.appendChild(host);
+    }
+
+    function scanAndJump(direction) {
+        const previousIcon = availableIcons[currentIndex];
+
+        availableIcons = Array.from(
+            document.querySelectorAll(AVAILABLE_SELECTOR)
+        ).filter((icon) => icon.isConnected && icon.getClientRects().length > 0);
+
+        if (availableIcons.length === 0) {
+            currentIndex = -1;
+            clearHighlight();
+            updateCounter();
+            return;
+        }
+
+        const previousIndex = availableIcons.indexOf(previousIcon);
+
+        if (previousIndex >= 0) {
+            currentIndex = previousIndex;
+        } else if (direction > 0) {
+            currentIndex = -1;
+        } else {
+            currentIndex = 0;
+        }
+
+        currentIndex =
+            (currentIndex + direction + availableIcons.length) %
+            availableIcons.length;
+
+        jumpToCurrent();
+    }
+
+    function getJumpTarget(icon) {
+        return (
+            icon.closest("tr") ||
+            icon.closest(".media") ||
+            icon.closest(".card") ||
+            icon.closest(".reviewer-item") ||
+            icon.parentElement
+        );
+    }
+
+    function clearHighlight() {
+        if (!highlightedTarget) return;
+
+        highlightedTarget.style.outline = "";
+        highlightedTarget.style.outlineOffset = "";
+        highlightedTarget = null;
+    }
+
+    function jumpToCurrent() {
+        const icon = availableIcons[currentIndex];
+        const target = getJumpTarget(icon);
+
+        if (!target) return;
+
+        clearHighlight();
+
+        highlightedTarget = target;
+        highlightedTarget.style.outline = "4px solid #28a745";
+        highlightedTarget.style.outlineOffset = "4px";
+        highlightedTarget.scrollIntoView({
+            behavior: "smooth",
+            block: "center"
+        });
+
+        updateCounter();
+    }
+
+    function updateCounter() {
+        if (!counter) return;
+
+        counter.textContent =
+            availableIcons.length > 0
+                ? `${currentIndex + 1} / ${availableIcons.length}`
+                : "0 / 0";
+    }
+
+    function init() {
+        if (!document.body) {
+            window.setTimeout(init, 500);
+            return;
+        }
+
+        createToolbar();
+    }
+
+    window.setTimeout(init, 1500);
+})();
